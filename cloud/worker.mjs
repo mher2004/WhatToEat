@@ -1,3 +1,4 @@
+import { whatsapp } from "./whatsapp.mjs";
 const budgets = [1000, 1500, 2000, 2500, 3000, 4000, 5000, 7000];
 const meals = {a: "Նախաճաշ, ճաշ և ընթրիք", ld: "Ճաշ և ընթրիք", l: "Միայն ճաշ", d: "Միայն ընթրիք"};
 const button = (text, callback_data) => ({text, callback_data});
@@ -39,13 +40,17 @@ async function handle(env, update) {
     chat_id: msg.chat.id, ...(cb ? {message_id: msg.message_id} : {}),
     text, reply_markup: {inline_keyboard:rows}
   });
+  return menu(env, user, update.update_id, msg.text || "", cb?.data, show);
+}
+
+async function menu(env, user, updateId, text, choice, show) {
   const peopleMenu = () => show("Քանի՞ հոգու համար ենք պատրաստում։",
     pairs([1,2,3,4,5,6].map(n => button(n + " հոգի", "p:" + n))));
-  if (!cb && (/^\/help\b/.test(msg.text) || msg.text.includes("Ինչպե՞ս"))) {
+  if (!choice && (/^\/help\b/.test(text) || text.includes("Ինչպե՞ս"))) {
     return show("Ընտրեք մարդկանց թիվը, ուտեստներն ու ընդհանուր բյուջեն։ Բյուջեն վերաբերում է օգտագործվող մթերքին։ Ամբողջ փաթեթներ գնելիս վճարումը կարող է ավելի մեծ լինել։", [restart]);
   }
-  if (!cb || cb.data === "start") return peopleMenu();
-  const [action, p, m, b, version, page, option, dish] = (cb.data || "").split(":");
+  if (!choice || choice === "start") return peopleMenu();
+  const [action, p, m, b, version, page, option, dish] = choice.split(":");
   if (!/^[1-6]$/.test(p)) return peopleMenu();
   if (action === "p") return show("Ո՞ր ուտեստներն ենք պլանավորում։",
     Object.entries(meals).map(([k,v]) => [button(v, ["m",p,k].join(":"))]));
@@ -64,7 +69,7 @@ async function handle(env, update) {
       ON CONFLICT(owner,preset) DO UPDATE SET
         turn = rotations.turn + (excluded.last_update <> rotations.last_update),
         last_update = excluded.last_update
-      RETURNING turn`).bind(String(user),key,update.update_id).first();
+      RETURNING turn`).bind(String(user),key,updateId).first();
     round = row.turn % count;
   } else if (version !== snapshot.id || !/^\d{1,2}$/.test(page) || round > 31) {
     return show("Ցանկը թարմացվել է։ Կազմեք նոր ճաշացանկ։", [restart]);
@@ -91,6 +96,7 @@ async function handle(env, update) {
 
 export default {
   async fetch(request, env) {
+    if (new URL(request.url).pathname === "/whatsapp") return whatsapp(request, env, menu);
     if (new URL(request.url).pathname !== "/telegram" || request.method !== "POST") {
       return new Response("Not found", {status:404});
     }
