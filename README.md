@@ -6,6 +6,10 @@ A budget-aware daily meal planner and grocery cost optimizer built on supermarke
 
 ---
 
+## Cloudflare Free deployment
+
+Start with [cloud/DEPLOY.md](cloud/DEPLOY.md). The archive includes the updated SQLite database, bilingual recipe catalog and an offline-built menu snapshot.
+
 ## ✨ Features
 
 - **Price ingestion:** scrapes Yerevan City with rate limiting and resume support; the SQLite history stores a new price row only when a price changes. Discounts are used as the real price.

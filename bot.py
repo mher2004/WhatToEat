@@ -16,7 +16,8 @@ from telegram.ext import (
     filters,
 )
 
-from plan import day_plans, load_recipes
+from rotation import rotated_options
+from plan import load_recipes
 from shop import PANTRY_DEFAULT, build_catalog, fmt_amount, load_info, shopping
 
 DB_PATH = "whattoeat.db"
@@ -33,6 +34,12 @@ MEAL_PRESETS = {
     "l": (["lunch"], "Միայն ճաշ"),
     "d": (["dinner"], "Միայն ընթրիք"),
 }
+
+
+def reset_flow(context):
+    history = context.user_data.get("history", [])
+    context.user_data.clear()
+    context.user_data["history"] = history
 
 
 def get_data():
@@ -92,7 +99,7 @@ def budget_keyboard():
 
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
+    reset_flow(context)
     await update.message.reply_text(
         "Բարև մամ ջան ❤️\n\n"
         "Ես կօգնեմ ընտրել օրվա ճաշացանկը՝ ըստ ձեր բյուջեի և Երևան Սիթիի իրական գների։\n\n"
@@ -114,7 +121,7 @@ async def help_msg(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def begin_flow(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    context.user_data.clear()
+    reset_flow(context)
     await update.message.reply_text("Քանի՞ հոգու համար ենք պատրաստում․", reply_markup=people_keyboard())
 
 
@@ -150,7 +157,8 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         con, info, catalog = get_data()
         recipes = load_recipes(con, people, "p25", "hy")
-        options = day_plans(recipes, meals, budget, top=3)
+        history = context.user_data.setdefault("history", [])
+        options = rotated_options(recipes, meals, budget, history)
         con.close()
 
         if not options:
@@ -166,7 +174,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["options"] = options
         context.user_data["budget"] = budget
 
-        lines = [f"✅ Ահա 3 տարբերակ {people} հոգու համար (բյուջե՝ {budget} ֏)․\n"]
+        lines = [f"✅ Ահա {len(options)} տարբերակ {people} հոգու համար (բյուջե՝ {budget} ֏)․\n"]
         buttons = []
         for idx, combo in enumerate(options, 1):
             eaten = sum(r["cost"] for r in combo)
@@ -239,7 +247,7 @@ async def handle_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await query.message.reply_text("\n".join(text), reply_markup=kb)
 
     elif data == "restart":
-        context.user_data.clear()
+        reset_flow(context)
         await query.message.reply_text("Քանի՞ հոգու համար ենք պատրաստում․", reply_markup=people_keyboard())
 
 

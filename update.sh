@@ -11,6 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PY="${PYTHON:-python3}"
+# mawk (the default awk on Ubuntu/Debian) buffers piped input unless told otherwise, which would freeze the progress bar
+AWK="awk"
+if awk -W version 2>&1 | grep -qi mawk; then AWK="awk -W interactive"; fi
 SKIP_SCRAPE=0
 RUN_CHECK=0
 for arg in "$@"; do
@@ -62,15 +65,19 @@ echo "WhatToEat update started $(date '+%F %T')"
 if [ "$SKIP_SCRAPE" -eq 0 ]; then
   begin "scraping Yerevan City (a few minutes)"
   NCAT=$("$PY" -c "from scraper import CORE; print(len(CORE))")
-  "$PY" -u scraper.py 2>&1 | tee -a "$LOG" | awk -v ncat="$NCAT" -v tty="$([ -t 1 ] && echo 1 || echo 0)" '
+  echo "   connecting to the website, the bar appears after the first page..."
+  "$PY" -u scraper.py 2>&1 | tee -a "$LOG" | $AWK -v ncat="$NCAT" -v tty="$([ -t 1 ] && echo 1 || echo 0)" '
     /^category /  { cat++; name=$0; sub(/^category [0-9]+: /, "", name); items=0; next }
-    /^  page /    { split($2, a, "/"); pg=a[1]; pages=a[2]; items+=$3
-                    if (tty) printf "\r   category %d/%d  page %s/%s  %-35.35s", cat, ncat, pg, pages, name
+    /^  page /    { split($2, a, "/"); pg=a[1]+0; pages=a[2]+0; total+=$3
+                    frac = (cat - 1 + pg / pages) / ncat; if (frac > 1) frac = 1
+                    w = 30; f = int(frac * w); b = ""
+                    for (i = 0; i < w; i++) b = b (i < f ? "#" : "-")
+                    if (tty) printf "\r   [%s] %3d%%  cat %d/%d  page %d/%d  %d products  %-22.22s", b, frac * 100, cat, ncat, pg, pages, total, name; fflush()
                     next }
     /^raw folder/ { print "   " $0; next }
-    /^Summary:/   { if (tty) printf "\r%80s\r", ""; print; show=1; next }
+    /^Summary:/   { if (tty) { printf "\r%120s\r", ""; fflush() } print; show=1; next }
     show          { print; next }
-    { if (tty) printf "\r%80s\r", ""; print }
+    { if (tty) { printf "\r%120s\r", ""; fflush() } print }
   '
   finish
 else
@@ -92,11 +99,11 @@ if [ "$RUN_CHECK" -eq 1 ]; then
 fi
 
 begin "loading products and prices into whattoeat.db"
-run db.py | awk '{ printf "\r   %-60.60s", $0 } END { print "" }'
+run db.py | $AWK '{ printf "\r   %-60.60s", $0; fflush() } END { print "" }'
 finish
 
 begin "matching products to ingredients, computing ingredient prices"
-run match.py | awk 'NR<=3'
+run match.py | $AWK 'NR<=3'
 finish
 
 begin "loading recipes"
